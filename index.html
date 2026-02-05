@@ -1,0 +1,747 @@
+// InsightsDashboard.tsx
+// Drop-in React (TypeScript) component to visualize Campaign Insights for Mobile Push.
+// Uses: TailwindCSS, shadcn/ui, recharts.
+// Replace the mock `insightsData` with your API response.
+
+import * as React from "react";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  LineChart,
+  Line,
+  ScatterChart,
+  Scatter,
+  ZAxis,
+} from "recharts";
+import { TrendingUp, TrendingDown, AlertTriangle, Calendar, Sparkles } from "lucide-react";
+
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Separator } from "@/components/ui/separator";
+import { Progress } from "@/components/ui/progress";
+
+/** -----------------------------
+ * Types
+ * ------------------------------*/
+
+type Confidence = "High" | "Medium" | "Low";
+type Trend = "up" | "down" | "flat";
+type Risk = "Low" | "Medium" | "High";
+
+type InsightCard = {
+  id: string;
+  title: string;
+  summary: string;
+  evidence: string;
+  recommendation: string;
+  confidence: Confidence;
+  impactScore: number; // 0-100
+  tags: string[];
+};
+
+type SegmentRow = {
+  segmentName: string;
+  campaigns: number;
+  avgCTR: number; // percent
+  convRate: number; // percent
+  trend: Trend;
+};
+
+type ContentPerfRow = {
+  mediaType: "None" | "Image" | "GIF/WebP";
+  avgCTR: number;
+  convRate: number;
+  samples: number;
+};
+
+type TitleLenRow = {
+  titleLen: number;
+  ctr: number; // percent
+  samples: number;
+};
+
+type TimingCell = {
+  dow: string; // Mon..Sun
+  hour: number; // 0-23
+  ctr: number; // percent
+};
+
+type FatigueRow = {
+  segmentName: string;
+  pushesPerWeek: number;
+  ctrTrend: Trend;
+  risk: Risk;
+};
+
+type InsightsData = {
+  dateRangeLabel: string;
+  kpis: {
+    campaignsSent: number;
+    usersReached: number;
+    avgUsersPerCampaign: number;
+    controlGroupAdoptionPct: number; // 0-100
+    avgCTR: number;
+    avgConvRate: number;
+    bestCTR: number;
+    highFatigueSegments: number;
+  };
+  highlights: InsightCard[];
+  failures: InsightCard[];
+  segments: SegmentRow[];
+  contentPerf: ContentPerfRow[];
+  titleLenPerf: TitleLenRow[];
+  timing: TimingCell[];
+  fatigue: FatigueRow[];
+  readiness: {
+    enoughData: boolean;
+    stableSegmentBehavior: boolean;
+    fatigueFlags: number;
+    timingPreferenceFound: boolean;
+  };
+};
+
+/** -----------------------------
+ * Mock data (replace with API)
+ * ------------------------------*/
+const insightsData: InsightsData = {
+  dateRangeLabel: "Last 90 days",
+  kpis: {
+    campaignsSent: 124,
+    usersReached: 185000,
+    avgUsersPerCampaign: 1492,
+    controlGroupAdoptionPct: 62,
+    avgCTR: 2.8,
+    avgConvRate: 0.9,
+    bestCTR: 6.4,
+    highFatigueSegments: 3,
+  },
+  highlights: [
+    {
+      id: "h1",
+      title: "Gold Customers respond best to rich media pushes",
+      summary: "CTR +42% vs your average when Image/GIF is used for Gold Customers.",
+      evidence: "18 campaigns • Avg CTR 4.2% vs baseline 2.8% • Conv +31%",
+      recommendation: "Use Image/GIF pushes for Gold Customers 1–2x/week. Avoid text-only.",
+      confidence: "High",
+      impactScore: 86,
+      tags: ["Segment", "Content", "Media"],
+    },
+    {
+      id: "h2",
+      title: "Evening sends outperform mornings",
+      summary: "7–9 PM window shows +19% CTR uplift across Android & iOS.",
+      evidence: "72 campaigns • Peak CTR in 19:00–21:00",
+      recommendation: "Schedule non-transactional pushes for 7–9 PM; keep mornings for utility.",
+      confidence: "Medium",
+      impactScore: 74,
+      tags: ["Timing"],
+    },
+    {
+      id: "h3",
+      title: "Single-CTA pushes perform better than multi-CTA",
+      summary: "Exactly one CTA improves CTR by ~23% vs multiple CTAs.",
+      evidence: "Derived from CTA count in payload (wzrk_acts).",
+      recommendation: "Use one primary CTA for promos; move secondary actions to landing page.",
+      confidence: "Medium",
+      impactScore: 67,
+      tags: ["Content", "CTA"],
+    },
+  ],
+  failures: [
+    {
+      id: "f1",
+      title: "Text-only pushes underperform for premium segments",
+      summary: "Gold/Silver segments show lower CTR when media is absent.",
+      evidence: "Text-only: Avg CTR 1.9% • With media: Avg CTR 3.2%",
+      recommendation: "Add image/GIF for premium segments; reserve text-only for alerts.",
+      confidence: "High",
+      impactScore: 81,
+      tags: ["Content", "Media"],
+    },
+    {
+      id: "f2",
+      title: "High-frequency sends cause CTR decay",
+      summary: "Segments contacted >3x/week show declining CTR over time.",
+      evidence: "Observed in 5 segments • Median CTR drop 27%",
+      recommendation: "Cap at 2–3 pushes/week per segment; rotate themes and value props.",
+      confidence: "High",
+      impactScore: 88,
+      tags: ["Fatigue", "Frequency"],
+    },
+  ],
+  segments: [
+    { segmentName: "Gold Customers", campaigns: 18, avgCTR: 4.2, convRate: 1.3, trend: "up" },
+    { segmentName: "Silver Customers", campaigns: 12, avgCTR: 2.1, convRate: 0.6, trend: "down" },
+    { segmentName: "All Users", campaigns: 44, avgCTR: 2.6, convRate: 0.8, trend: "flat" },
+    { segmentName: "New Users (7d)", campaigns: 10, avgCTR: 3.4, convRate: 1.1, trend: "up" },
+  ],
+  contentPerf: [
+    { mediaType: "None", avgCTR: 1.9, convRate: 0.5, samples: 32 },
+    { mediaType: "Image", avgCTR: 3.1, convRate: 0.9, samples: 61 },
+    { mediaType: "GIF/WebP", avgCTR: 3.6, convRate: 1.1, samples: 31 },
+  ],
+  titleLenPerf: [
+    { titleLen: 3, ctr: 2.1, samples: 8 },
+    { titleLen: 5, ctr: 2.7, samples: 16 },
+    { titleLen: 7, ctr: 3.3, samples: 22 },
+    { titleLen: 9, ctr: 3.4, samples: 18 },
+    { titleLen: 12, ctr: 2.6, samples: 14 },
+  ],
+  timing: buildTimingMock(), // helper below
+  fatigue: [
+    { segmentName: "Gold Customers", pushesPerWeek: 4.2, ctrTrend: "down", risk: "High" },
+    { segmentName: "All Users", pushesPerWeek: 2.5, ctrTrend: "flat", risk: "Medium" },
+    { segmentName: "New Users (7d)", pushesPerWeek: 1.1, ctrTrend: "up", risk: "Low" },
+  ],
+  readiness: {
+    enoughData: true,
+    stableSegmentBehavior: true,
+    fatigueFlags: 2,
+    timingPreferenceFound: true,
+  },
+};
+
+/** -----------------------------
+ * Helpers
+ * ------------------------------*/
+
+function classNames(...xs: Array<string | false | undefined | null>) {
+  return xs.filter(Boolean).join(" ");
+}
+
+function fmtPct(n: number) {
+  return `${n.toFixed(1)}%`;
+}
+
+function TrendIcon({ trend }: { trend: Trend }) {
+  if (trend === "up") return <TrendingUp className="h-4 w-4" />;
+  if (trend === "down") return <TrendingDown className="h-4 w-4" />;
+  return <span className="h-4 w-4 inline-block" />;
+}
+
+function ConfidenceBadge({ c }: { c: Confidence }) {
+  const variant =
+    c === "High" ? "default" : c === "Medium" ? "secondary" : "outline";
+  return <Badge variant={variant}>{c} confidence</Badge>;
+}
+
+function RiskBadge({ risk }: { risk: Risk }) {
+  const variant = risk === "High" ? "destructive" : risk === "Medium" ? "secondary" : "outline";
+  return <Badge variant={variant}>{risk} risk</Badge>;
+}
+
+function impactLabel(score: number) {
+  if (score >= 80) return "High impact";
+  if (score >= 55) return "Medium impact";
+  return "Low impact";
+}
+
+function buildTimingMock(): TimingCell[] {
+  const dows = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const cells: TimingCell[] = [];
+  for (const dow of dows) {
+    for (let hour = 0; hour < 24; hour++) {
+      // Create a "7–9 PM peak" pattern + weekend bump.
+      const eveningPeak = hour >= 19 && hour <= 21 ? 1.0 : 0.0;
+      const weekend = dow === "Sat" || dow === "Sun" ? 0.25 : 0.0;
+      const noise = (Math.sin(hour * 1.7 + dow.charCodeAt(0)) + 1) * 0.05;
+      const ctr = 2.2 + eveningPeak * 1.1 + weekend * 0.4 + noise;
+      cells.push({ dow, hour, ctr: Number(ctr.toFixed(2)) });
+    }
+  }
+  return cells;
+}
+
+function timingToHeatmapMatrix(timing: TimingCell[]) {
+  const dows = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const byKey = new Map<string, number>();
+  timing.forEach((c) => byKey.set(`${c.dow}-${c.hour}`, c.ctr));
+  const values: number[] = timing.map((t) => t.ctr);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+
+  return { dows, byKey, min, max };
+}
+
+function heatShade(value: number, min: number, max: number) {
+  // Neutral gray scale intensity (no explicit colors).
+  // Higher CTR -> darker.
+  const denom = Math.max(0.0001, max - min);
+  const t = (value - min) / denom; // 0..1
+  const alpha = 0.08 + t * 0.22; // 0.08..0.30
+  return `rgba(0,0,0,${alpha})`;
+}
+
+/** -----------------------------
+ * Components
+ * ------------------------------*/
+
+function KpiCard({
+  title,
+  value,
+  subtitle,
+}: {
+  title: string;
+  value: React.ReactNode;
+  subtitle?: string;
+}) {
+  return (
+    <Card className="rounded-2xl">
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-1">
+        <div className="text-2xl font-semibold">{value}</div>
+        {subtitle ? <div className="text-xs text-muted-foreground">{subtitle}</div> : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function InsightTile({ item }: { item: InsightCard }) {
+  return (
+    <Card className="rounded-2xl">
+      <CardHeader className="space-y-2">
+        <div className="flex items-start justify-between gap-3">
+          <CardTitle className="text-base">{item.title}</CardTitle>
+          <ConfidenceBadge c={item.confidence} />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {item.tags.map((t) => (
+            <Badge key={t} variant="outline">
+              {t}
+            </Badge>
+          ))}
+          <Badge variant="secondary">{impactLabel(item.impactScore)}</Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="text-sm">{item.summary}</div>
+        <div className="text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">Evidence:</span> {item.evidence}
+        </div>
+        <div className="text-sm">
+          <span className="font-medium">Recommended action:</span> {item.recommendation}
+        </div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Impact</span>
+            <span>{item.impactScore}/100</span>
+          </div>
+          <Progress value={item.impactScore} />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SegmentTable({ rows }: { rows: SegmentRow[] }) {
+  return (
+    <Card className="rounded-2xl">
+      <CardHeader>
+        <CardTitle className="text-base">By Segment</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Segment</TableHead>
+              <TableHead className="text-right">Campaigns</TableHead>
+              <TableHead className="text-right">Avg CTR</TableHead>
+              <TableHead className="text-right">Conv Rate</TableHead>
+              <TableHead className="text-right">Trend</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.segmentName}>
+                <TableCell className="font-medium">{r.segmentName}</TableCell>
+                <TableCell className="text-right">{r.campaigns}</TableCell>
+                <TableCell className="text-right">{fmtPct(r.avgCTR)}</TableCell>
+                <TableCell className="text-right">{fmtPct(r.convRate)}</TableCell>
+                <TableCell className="text-right">
+                  <span className="inline-flex items-center gap-1">
+                    <TrendIcon trend={r.trend} />
+                    <span className="text-sm capitalize">{r.trend}</span>
+                  </span>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TimingHeatmap({ timing }: { timing: TimingCell[] }) {
+  const { dows, byKey, min, max } = React.useMemo(() => timingToHeatmapMatrix(timing), [timing]);
+
+  return (
+    <Card className="rounded-2xl">
+      <CardHeader className="space-y-1">
+        <CardTitle className="text-base">Timing Heatmap (CTR)</CardTitle>
+        <div className="text-xs text-muted-foreground">
+          Darker = higher CTR • Derived from send time × performance
+        </div>
+      </CardHeader>
+      <CardContent className="overflow-x-auto">
+        <div className="min-w-[920px]">
+          <div className="grid" style={{ gridTemplateColumns: `80px repeat(24, 1fr)` }}>
+            <div />
+            {Array.from({ length: 24 }).map((_, h) => (
+              <div key={h} className="text-[10px] text-muted-foreground text-center py-1">
+                {h}
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-1">
+            {dows.map((dow) => (
+              <div key={dow} className="grid" style={{ gridTemplateColumns: `80px repeat(24, 1fr)` }}>
+                <div className="text-xs text-muted-foreground flex items-center">{dow}</div>
+                {Array.from({ length: 24 }).map((_, hour) => {
+                  const val = byKey.get(`${dow}-${hour}`) ?? 0;
+                  return (
+                    <div
+                      key={`${dow}-${hour}`}
+                      className="h-7 rounded-md border"
+                      title={`${dow} ${hour}:00 — CTR ${fmtPct(val)}`}
+                      style={{ background: heatShade(val, min, max) }}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between text-xs text-muted-foreground mt-3">
+            <span>Low: {fmtPct(min)}</span>
+            <span>High: {fmtPct(max)}</span>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function FatigueTable({ rows }: { rows: FatigueRow[] }) {
+  return (
+    <Card className="rounded-2xl">
+      <CardHeader>
+        <CardTitle className="text-base">Frequency & Fatigue</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="text-sm text-muted-foreground">
+          Highlights segments with potential diminishing returns at higher weekly push counts.
+        </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Segment</TableHead>
+              <TableHead className="text-right">Avg pushes/week</TableHead>
+              <TableHead className="text-right">CTR trend</TableHead>
+              <TableHead className="text-right">Risk</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.segmentName}>
+                <TableCell className="font-medium">{r.segmentName}</TableCell>
+                <TableCell className="text-right">{r.pushesPerWeek.toFixed(1)}</TableCell>
+                <TableCell className="text-right">
+                  <span className="inline-flex items-center gap-1 justify-end">
+                    <TrendIcon trend={r.ctrTrend} />
+                    <span className="text-sm capitalize">{r.ctrTrend}</span>
+                  </span>
+                </TableCell>
+                <TableCell className="text-right">
+                  <RiskBadge risk={r.risk} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ReadinessPanel({ readiness }: { readiness: InsightsData["readiness"] }) {
+  const items = [
+    { label: "Enough historical data", ok: readiness.enoughData },
+    { label: "Stable segment behavior detected", ok: readiness.stableSegmentBehavior },
+    { label: `Fatigue flags (${readiness.fatigueFlags})`, ok: readiness.fatigueFlags === 0 },
+    { label: "Clear timing preference found", ok: readiness.timingPreferenceFound },
+  ];
+
+  return (
+    <Card className="rounded-2xl">
+      <CardHeader className="space-y-1">
+        <CardTitle className="text-base">Calendar Readiness</CardTitle>
+        <div className="text-xs text-muted-foreground">
+          Signals used to decide if calendar suggestions will be reliable.
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {items.map((it) => (
+          <div key={it.label} className="flex items-center justify-between">
+            <div className="text-sm">{it.label}</div>
+            {it.ok ? (
+              <Badge variant="outline">OK</Badge>
+            ) : (
+              <Badge variant="secondary">
+                <AlertTriangle className="h-3.5 w-3.5 mr-1" />
+                Review
+              </Badge>
+            )}
+          </div>
+        ))}
+        <Separator />
+        <div className="flex items-center justify-between gap-2">
+          <Button className="rounded-2xl" variant="default">
+            <Calendar className="h-4 w-4 mr-2" />
+            Generate Recommended Campaign Calendar
+          </Button>
+          <Button className="rounded-2xl" variant="outline">
+            Export Insights
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** -----------------------------
+ * Main Dashboard
+ * ------------------------------*/
+
+export default function InsightsDashboard({
+  data = insightsData,
+}: {
+  data?: InsightsData;
+}) {
+  return (
+    <div className="p-4 md:p-6 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3">
+        <div>
+          <div className="text-2xl font-semibold">Campaign Insights</div>
+          <div className="text-sm text-muted-foreground">{data.dateRangeLabel} • Channel: Push</div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" className="rounded-2xl">
+            Filters
+          </Button>
+          <Button className="rounded-2xl">
+            <Sparkles className="h-4 w-4 mr-2" />
+            View AI Highlights
+          </Button>
+        </div>
+      </div>
+
+      {/* KPI Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <KpiCard
+          title="Campaign volume"
+          value={data.kpis.campaignsSent}
+          subtitle="Total campaigns sent"
+        />
+        <KpiCard
+          title="Audience reach"
+          value={data.kpis.usersReached.toLocaleString()}
+          subtitle={`Avg ${data.kpis.avgUsersPerCampaign.toLocaleString()} users/campaign`}
+        />
+        <KpiCard
+          title="Engagement"
+          value={fmtPct(data.kpis.avgCTR)}
+          subtitle={`Avg conv ${fmtPct(data.kpis.avgConvRate)} • Best CTR ${fmtPct(data.kpis.bestCTR)}`}
+        />
+        <KpiCard
+          title="Fatigue signal"
+          value={data.kpis.highFatigueSegments}
+          subtitle={`Control group usage ${data.kpis.controlGroupAdoptionPct}%`}
+        />
+      </div>
+
+      {/* Highlights / Failures + Readiness */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <div className="xl:col-span-2 space-y-4">
+          <Card className="rounded-2xl">
+            <CardHeader>
+              <CardTitle className="text-base">What worked (AI Highlights)</CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {data.highlights
+                .slice()
+                .sort((a, b) => b.impactScore - a.impactScore)
+                .map((h) => (
+                  <InsightTile key={h.id} item={h} />
+                ))}
+            </CardContent>
+          </Card>
+
+          <Card className="rounded-2xl">
+            <CardHeader>
+              <CardTitle className="text-base">What didn’t work (Failure patterns)</CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {data.failures
+                .slice()
+                .sort((a, b) => b.impactScore - a.impactScore)
+                .map((f) => (
+                  <InsightTile key={f.id} item={f} />
+                ))}
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="space-y-4">
+          <ReadinessPanel readiness={data.readiness} />
+
+          <Card className="rounded-2xl">
+            <CardHeader className="space-y-1">
+              <CardTitle className="text-base">Explainability</CardTitle>
+              <div className="text-xs text-muted-foreground">
+                Insights are computed from campaign-level fields (segmentName, content signals, timing) + performance
+                metrics. No user-level data required.
+              </div>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground space-y-2">
+              <div>• Confidence increases with more samples per segment/time bucket.</div>
+              <div>• Content signals use presence of media/CTA from push payload keys.</div>
+              <div>• Fatigue uses segment contact frequency vs CTR trend.</div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {/* Deep Dive Tabs */}
+      <Tabs defaultValue="segment" className="space-y-4">
+        <TabsList className="rounded-2xl">
+          <TabsTrigger value="segment">By Segment</TabsTrigger>
+          <TabsTrigger value="content">By Content</TabsTrigger>
+          <TabsTrigger value="timing">By Timing</TabsTrigger>
+          <TabsTrigger value="fatigue">Frequency & Fatigue</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="segment" className="space-y-4">
+          <SegmentTable rows={data.segments} />
+        </TabsContent>
+
+        <TabsContent value="content" className="space-y-4">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <Card className="rounded-2xl">
+              <CardHeader>
+                <CardTitle className="text-base">CTR by Media Type</CardTitle>
+              </CardHeader>
+              <CardContent className="h-[320px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.contentPerf}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="mediaType" />
+                    <YAxis tickFormatter={(v) => `${v}%`} />
+                    <Tooltip formatter={(v: any) => `${Number(v).toFixed(1)}%`} />
+                    <Bar dataKey="avgCTR" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+
+            <Card className="rounded-2xl">
+              <CardHeader>
+                <CardTitle className="text-base">Conversion Rate by Media Type</CardTitle>
+              </CardHeader>
+              <CardContent className="h-[320px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.contentPerf}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="mediaType" />
+                    <YAxis tickFormatter={(v) => `${v}%`} />
+                    <Tooltip formatter={(v: any) => `${Number(v).toFixed(1)}%`} />
+                    <Bar dataKey="convRate" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+
+            <Card className="rounded-2xl xl:col-span-2">
+              <CardHeader className="space-y-1">
+                <CardTitle className="text-base">Title Length vs CTR</CardTitle>
+                <div className="text-xs text-muted-foreground">
+                  Derived from title character/word count (title field). Bubble size = samples.
+                </div>
+              </CardHeader>
+              <CardContent className="h-[340px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ScatterChart>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="titleLen" name="Title length" />
+                    <YAxis dataKey="ctr" name="CTR" tickFormatter={(v) => `${v}%`} />
+                    <ZAxis dataKey="samples" range={[80, 400]} name="Samples" />
+                    <Tooltip
+                      formatter={(v: any, name: any) =>
+                        name === "CTR" ? `${Number(v).toFixed(1)}%` : v
+                      }
+                    />
+                    <Scatter data={data.titleLenPerf} />
+                  </ScatterChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="timing" className="space-y-4">
+          <TimingHeatmap timing={data.timing} />
+
+          <Card className="rounded-2xl">
+            <CardHeader className="space-y-1">
+              <CardTitle className="text-base">Hourly CTR Trend (Aggregate)</CardTitle>
+              <div className="text-xs text-muted-foreground">
+                Useful for choosing default send windows and validating “Best Time” suggestions.
+              </div>
+            </CardHeader>
+            <CardContent className="h-[320px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={aggregateHourlyCTR(data.timing)}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="hour" />
+                  <YAxis tickFormatter={(v) => `${v}%`} />
+                  <Tooltip formatter={(v: any) => `${Number(v).toFixed(2)}%`} />
+                  <Line type="monotone" dataKey="ctr" dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="fatigue" className="space-y-4">
+          <FatigueTable rows={data.fatigue} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+/** Aggregate helper for timing tab */
+function aggregateHourlyCTR(timing: TimingCell[]) {
+  const buckets = new Map<number, { hour: number; sum: number; n: number }>();
+  for (const cell of timing) {
+    const b = buckets.get(cell.hour) ?? { hour: cell.hour, sum: 0, n: 0 };
+    b.sum += cell.ctr;
+    b.n += 1;
+    buckets.set(cell.hour, b);
+  }
+  return Array.from(buckets.values())
+    .sort((a, b) => a.hour - b.hour)
+    .map((b) => ({ hour: b.hour, ctr: Number((b.sum / b.n).toFixed(3)) }));
+}
